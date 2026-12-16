@@ -1,11 +1,27 @@
 #!name=iPhone Screen Adblock
-#!desc=轻量级 iPhone 去开屏广告模块（覆盖京东/微博/懂车帝/平安好车主/猎聘/百度网盘/淘宝联盟/京粉/中国联通/中国移动/移动爱家/米家/哈啰/滴滴/高德地图/航旅纵横/拼多多/淘宝/闲鱼/大众点评/得物/美团/小红书/哔哩哔哩/抖音/汽水音乐/支付宝/钉钉）。只拦截开屏广告，不改应用内信息流、不解密图片 CDN、不触碰支付与证书锁定核心域名。
+#!desc=轻量级 iPhone 去开屏广告模块（覆盖 28 个常用 App + 自动开屏兜底识别）。仅拦截开屏接口及少数防绕过 MITM 的 HTTPDNS/QUIC，不改应用内信息流、不解密图片 CDN、不触碰支付与证书锁定核心域名。
 #!author=Hugh0306
 #!homepage=https://github.com/Hugh0306/surge
 #!category=去广告
-#!date=2026-12-15
+#!date=2026-12-16
 
 [Rule]
+# === 京东 / 京粉（防 HTTPDNS 与 QUIC 绕过 api.m.jd.com 的 MITM，不拦截图片 CDN）===
+DOMAIN,dns.jd.com,REJECT
+IP-CIDR,101.124.19.122/32,REJECT,no-resolve
+IP-CIDR6,2402:db40:5100:1011::5/128,REJECT,no-resolve
+AND,((DOMAIN,api.m.jd.com),(PROTOCOL,QUIC)),REJECT
+
+# === 微博（防 HTTPDNS 绕过开屏 MITM）===
+DOMAIN,dns.weibo.cn,REJECT
+
+# === 淘宝 / 淘宝联盟（仅禁开屏域 QUIC，确保走 HTTPS 被捕获）===
+AND,((DOMAIN,guide-acs.m.taobao.com),(PROTOCOL,QUIC)),REJECT
+AND,((DOMAIN,acs.m.taobao.com),(PROTOCOL,QUIC)),REJECT
+
+# === 滴滴（防 HTTPDNS 绕过 res.xiaojukeji.com）===
+DOMAIN,hd.xiaojukeji.com,REJECT
+
 # === 支付宝（仅拦截广告网关，不 MITM 支付核心域名）===
 DOMAIN,adgw.alipay.com,REJECT
 
@@ -31,7 +47,11 @@ DOMAIN,startup.umetrip.com,REJECT
 # === 拼多多（仅禁用 api.pinduoduo.com 的 QUIC，确保开屏走 HTTPS 被 Map Local 捕获）===
 AND,((DOMAIN,api.pinduoduo.com),(PROTOCOL,QUIC)),REJECT
 
-# === 美团 ===
+# === 美团 / 大众点评（防 HTTPDNS 绕过开屏 MITM + 专用广告域，不拦图片 CDN）===
+DOMAIN,httpdns.meituan.com,REJECT
+DOMAIN,httpdnsmultiapi.meituan.com,REJECT
+DOMAIN,httpdnsmultiapivip.meituan.com,REJECT
+IP-CIDR,103.37.155.60/32,REJECT,no-resolve
 DOMAIN-SUFFIX,mads.meituan.com,REJECT
 DOMAIN-SUFFIX,ad.e.waimai.sankuai.com,REJECT
 
@@ -55,7 +75,8 @@ DOMAIN-KEYWORD,-ad-sign.byteimg.com,REJECT
 
 [Map Local]
 # === 京东 / 京粉 ===
-^https?:\/\/api\.m\.jd\.com\/client\.action\?functionId=queryMaterialAdverts(?=&|$) data-type=text data="{}" status-code=200 header="Content-Type:application/json"
+^https?:\/\/api\.m\.jd\.com\/client\.action\?.*functionId=(queryMaterialAdverts|jdaPreDownload)(?=&|$) data-type=text data="{}" status-code=200 header="Content-Type:application/json"
+^https?:\/\/api\.m\.jd\.com\/api\?.*functionId=jdh_queryStartupResources(?=&|$) data-type=text data="{}" status-code=200 header="Content-Type:application/json"
 ^https?:\/\/(bdsp-x|dsp-x)\.jd\.com\/adx\/ data-type=text data="{}" status-code=200 header="Content-Type:application/json"
 ^https?:\/\/ms\.jr\.jd\.com\/gw\/generic\/aladdin\/(new)?na\/m\/getLoadingPicture data-type=text data="{}" status-code=200 header="Content-Type:application/json"
 
@@ -145,13 +166,16 @@ DOMAIN-KEYWORD,-ad-sign.byteimg.com,REJECT
 ^https?:\/\/lf-cdn-tos\.bytescm\.com\/obj\/static\/ad\/ data-type=text data="" status-code=200
 
 [Script]
-# 仅针对 6 个需要结构化 JSON 处理的开屏接口（防止客户端回退到本地缓存开屏或误伤同接口其他配置）
-JD-Splash = type=http-response, pattern=^https?:\/\/api\.m\.jd\.com\/client\.action\?functionId=start(?=&|$), requires-body=true, max-size=524288, timeout=5, script-path=https://raw.githubusercontent.com/Hugh0306/surge/main/Script/Adblock/iPhoneScreenAdblock.js
+# 1. 精准结构化开屏清理（优先命中）
+JD-Splash = type=http-response, pattern=^https?:\/\/api\.m\.jd\.com\/(client\.action|api)\?.*functionId=(start|basicConfig|delivery_show)(?=&|$), requires-body=true, max-size=524288, timeout=5, script-path=https://raw.githubusercontent.com/Hugh0306/surge/main/Script/Adblock/iPhoneScreenAdblock.js
 Weibo-Splash = type=http-response, pattern=^https?:\/\/(sdkapp\.uve\.weibo\.com\/interface\/sdk\/sdkad\.php|bootpreload\.uve\.weibo\.com\/v[12]\/ad\/preload|wbapp\.uve\.weibo\.com\/(preload\/get_ad|wbapplua\/wbpullad\.lua)), requires-body=true, max-size=524288, timeout=5, script-path=https://raw.githubusercontent.com/Hugh0306/surge/main/Script/Adblock/iPhoneScreenAdblock.js
 Taobao-Splash = type=http-response, pattern=^https?:\/\/guide-acs\.m\.taobao\.com\/gw\/mtop\.taobao\.wireless\.home\.splash\.awesome\.get, requires-body=true, max-size=524288, timeout=5, script-path=https://raw.githubusercontent.com/Hugh0306/surge/main/Script/Adblock/iPhoneScreenAdblock.js
 Amap-Splash = type=http-response, pattern=^https?:\/\/m5\.amap\.com\/ws\/valueadded\/alimama\/splash_screen, requires-body=true, max-size=524288, timeout=5, script-path=https://raw.githubusercontent.com/Hugh0306/surge/main/Script/Adblock/iPhoneScreenAdblock.js
 XHS-Splash-Config = type=http-response, pattern=^https?:\/\/edith\.xiaohongshu\.com\/api\/sns\/v1\/system_service\/config\?, requires-body=true, max-size=524288, timeout=5, script-path=https://raw.githubusercontent.com/Hugh0306/surge/main/Script/Adblock/iPhoneScreenAdblock.js
 Bilibili-Splash = type=http-response, pattern=^https?:\/\/app\.bili(bili\.com|api\.net)\/x\/v2\/splash\/(brand\/list|event\/list2?|list|show)(?:\?|$), requires-body=true, max-size=524288, timeout=5, script-path=https://raw.githubusercontent.com/Hugh0306/surge/main/Script/Adblock/iPhoneScreenAdblock.js
+
+# 2. 自动开屏兜底识别（仅作用于下方 43 个安全 MITM 域名；命中改名/新增开屏接口时自动校验 JSON 特征并就地清理 + 首次通知）
+Auto-Splash-Guard = type=http-response, pattern=^https?:\/\/[^\/]+\/.*([sS]plash|[oO]pen[sS]creen|open_screen|start[aA]dv|welcome[aA]d|loading[pP]icture|opening[bB]anner|boot[aA]d|startup[_-]?([aA]d|[bB]anner|[rR]esource|[iI]mg|[pP]ic)), requires-body=true, max-size=262144, timeout=5, script-path=https://raw.githubusercontent.com/Hugh0306/surge/main/Script/Adblock/iPhoneScreenAdblock.js
 
 [MITM]
 hostname = %APPEND% api.m.jd.com, bdsp-x.jd.com, dsp-x.jd.com, ms.jr.jd.com, bootrealtime.uve.weibo.com, bootpreload.uve.weibo.com, sdkapp.uve.weibo.com, wbapp.uve.weibo.com, lf*.dongchedi.com, hcz-member.pingan.com.cn, maam.pingan.com.cn, iobs.pingan.com.cn, api-wanda.liepin.com, pan.baidu.com, acs.m.taobao.com, guide-acs.m.taobao.com, m.client.10010.com, client.app.coc.10086.cn, app.10086.cn, clientaccess.10086.cn, msg.umengcloud.com, home.mi.com, a.hellobike.com, api.hellobike.com, res.xiaojukeji.com, m5.amap.com, amap-aos-info-nogw.amap.com, discardrp.umetrip.com, api.pinduoduo.com, api.yangkeduo.com, acs.m.goofish.com, g-acs.m.goofish.com, mapi.dianping.com, app.dewu.com, peisongapi.meituan.com, www.meituan.com, edith.xiaohongshu.com, app.bilibili.com, app.biliapi.net, api.qishui.com, api5-lq.qishui.com, beta-luna.douyin.com, lf-cdn-tos.bytescm.com

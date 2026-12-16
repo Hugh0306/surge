@@ -1,25 +1,246 @@
 /**
- * iPhone Screen Adblock — Minimal Splash-Only JSON Cleaner
- * Scope: Strictly splash/startup endpoints for 6 apps that require structured JSON
- * responses to prevent local cache fallback or breaking non-splash config fields:
- *   1. JD / JingFen (api.m.jd.com functionId=start)
- *   2. Weibo (sdkad.php, ad/preload, wbpullad.lua / preload/get_ad)
- *   3. Taobao (mtop.taobao.wireless.home.splash.awesome.get)
- *   4. Amap (ws/valueadded/alimama/splash_screen)
- *   5. Xiaohongshu (api/sns/v1/system_service/config — splash/loading_img keys only)
- *   6. Bilibili (x/v2/splash/show|list|event/list2?|brand/list)
+ * iPhone Screen Adblock — Splash-Only Cleaner + Auto-Splash Guard
  *
- * Fail-open guarantee: Any parse error or unexpected payload immediately calls $done({}).
+ * 1. Explicit handlers for 6 apps requiring structured JSON responses:
+ *    - JD / JingFen (start, basicConfig httpdns=0, delivery_show)
+ *    - Weibo (sdkad.php, ad/preload, wbpullad.lua / preload/get_ad)
+ *    - Taobao (mtop.taobao.wireless.home.splash.awesome.get)
+ *    - Amap (ws/valueadded/alimama/splash_screen)
+ *    - Xiaohongshu (api/sns/v1/system_service/config — splash/loading_img only)
+ *    - Bilibili (x/v2/splash/show|list|event/list2?|brand/list)
+ *
+ * 2. Auto-Splash Guard (fallback for newly renamed/unlisted splash APIs on MITM hosts):
+ *    - Strictly inspects JSON payloads on high-confidence splash URLs.
+ *    - Automatically zeroes display duration / pushes splash schedule to 2090 / clears splash items.
+ *    - Records newly discovered endpoints in $persistentStore and notifies once (no spam).
+ *
+ * Fail-open guarantee: Any parse error or non-matching payload immediately calls $done({}).
  */
 
 const FUTURE_TS_SEC = 3818332800; // 2090-12-31 00:00:00 UTC
 const FUTURE_END_SEC = 3818419199; // 2090-12-31 23:59:59 UTC
 const FUTURE_TS_MS = "3818332800000";
 const FUTURE_END_MS = "3818419199000";
+const FUTURE_TS_MS_NUM = 3818332800000;
+const FUTURE_END_MS_NUM = 3818419199000;
 const ONE_YEAR_SEC = 31536000;
+const STORE_KEY = "iphone_screen_adblock_auto_hits";
+const MAX_STORED_HITS = 50;
 
 const url = (typeof $request !== "undefined" && $request && $request.url) || "";
 const rawBody = (typeof $response !== "undefined" && $response && $response.body) || "";
+
+function extractEndpointKey(rawUrl) {
+  try {
+    const m = rawUrl.match(/^https?:\/\/([^/?#]+)([^?#]*)(?:\?([^#]*))?/i);
+    if (!m) return rawUrl.slice(0, 120);
+    const host = m[1];
+    const path = m[2] || "/";
+    const qs = m[3] || "";
+    const fnMatch = qs.match(/(?:^|&)functionId=([^&]+)/i);
+    return fnMatch ? `${host}${path}?functionId=${fnMatch[1]}` : `${host}${path}`;
+  } catch (_) {
+    return rawUrl.slice(0, 120);
+  }
+}
+
+function recordAutoHit(rawUrl) {
+  try {
+    if (typeof $persistentStore === "undefined") return;
+    const key = extractEndpointKey(rawUrl);
+    let hits = {};
+    const saved = $persistentStore.read(STORE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        hits = parsed;
+      }
+    }
+    if (hits[key]) return; // already recorded & notified once
+
+    const keys = Object.keys(hits);
+    if (keys.length >= MAX_STORED_HITS) {
+      delete hits[keys[0]];
+    }
+    hits[key] = new Date().toISOString();
+    $persistentStore.write(JSON.stringify(hits), STORE_KEY);
+
+    if (typeof $notification !== "undefined" && typeof $notification.post === "function") {
+      const host = key.split("/")[0] || "Splash";
+      $notification.post("iPhone Screen Adblock 自动屏蔽", host, `已自动清理新开屏接口: ${key}`);
+    }
+  } catch (_) {
+    // ignore storage/notification errors
+  }
+}
+
+function pushFutureValue(val, isEnd) {
+  if (typeof val === "number") {
+    return val > 1e11
+      ? (isEnd ? FUTURE_END_MS_NUM : FUTURE_TS_MS_NUM)
+      : (isEnd ? FUTURE_END_SEC : FUTURE_TS_SEC);
+  }
+  if (typeof val === "string") {
+    if (/^\d{13}$/.test(val)) return isEnd ? FUTURE_END_MS : FUTURE_TS_MS;
+    if (/^\d{10}$/.test(val)) return String(isEnd ? FUTURE_END_SEC : FUTURE_TS_SEC);
+    if (/^\d{4}-\d{2}-\d{2}/.test(val)) {
+      return isEnd ? "2090-12-31 23:59:59" : "2090-12-31 00:00:00";
+    }
+  }
+  return val;
+}
+
+const ZERO_TIME_KEYS = new Set([
+  "displaytime",
+  "display_time",
+  "displayduration",
+  "display_duration",
+  "waittime",
+  "wait_time",
+  "showtime",
+  "show_time",
+  "showtimesdaily",
+  "countdown",
+  "skiptime",
+  "skip_time",
+  "allowdaydisplaynum",
+]);
+
+const FALSE_SWITCH_KEYS = new Set([
+  "show_push_splash_ad",
+  "showsplash",
+  "show_splash",
+  "enablesplash",
+  "enable_splash",
+  "coldstart",
+  "hotstart",
+]);
+
+const SPLASH_LIST_KEYS = new Set([
+  "splashads",
+  "splash_ads",
+  "splashlist",
+  "splash_list",
+  "openscreenads",
+  "open_screen_ads",
+  "materiallist",
+  "material_list",
+  "adlist",
+  "ad_list",
+  "ads",
+  "creatives",
+]);
+
+const MEDIA_HINT_KEYS = new Set([
+  "imgurl",
+  "img_url",
+  "imageurl",
+  "image_url",
+  "videourl",
+  "video_url",
+  "picurl",
+  "pic_url",
+  "adid",
+  "ad_id",
+  "creativeid",
+  "creative_id",
+  "displaytime",
+  "display_time",
+  "waittime",
+  "wait_time",
+  "starttime",
+  "start_time",
+  "endtime",
+  "end_time",
+]);
+
+function looksLikeSplashItem(item) {
+  if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+  const keys = Object.keys(item);
+  for (const k of keys) {
+    if (MEDIA_HINT_KEYS.has(k.toLowerCase())) return true;
+  }
+  return false;
+}
+
+function autoCleanSplash(node, depth = 0) {
+  if (!node || typeof node !== "object" || depth > 8) return false;
+  let changed = false;
+
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      if (autoCleanSplash(item, depth + 1)) changed = true;
+    }
+    return changed;
+  }
+
+  const hasStart = Object.keys(node).some((k) =>
+    ["starttime", "start_time", "begintime", "begin_time", "start_date", "gmtstart", "gmtstartms"].includes(k.toLowerCase())
+  );
+  const hasEnd = Object.keys(node).some((k) =>
+    ["endtime", "end_time", "end_date", "gmtend", "gmtendms"].includes(k.toLowerCase())
+  );
+
+  for (const key of Object.keys(node)) {
+    const lower = key.toLowerCase();
+    const val = node[key];
+
+    if (ZERO_TIME_KEYS.has(lower)) {
+      if (typeof val === "number" && val !== 0) {
+        node[key] = 0;
+        changed = true;
+      } else if (typeof val === "string" && /^\d+$/.test(val) && val !== "0") {
+        node[key] = "0";
+        changed = true;
+      }
+      continue;
+    }
+
+    if (FALSE_SWITCH_KEYS.has(lower)) {
+      if (val === true) {
+        node[key] = false;
+        changed = true;
+      } else if (val === "true") {
+        node[key] = "false";
+        changed = true;
+      }
+      continue;
+    }
+
+    if (hasStart && hasEnd) {
+      if (["starttime", "start_time", "begintime", "begin_time", "start_date", "gmtstart", "gmtstartms"].includes(lower)) {
+        const nextVal = pushFutureValue(val, false);
+        if (nextVal !== val) {
+          node[key] = nextVal;
+          changed = true;
+        }
+        continue;
+      }
+      if (["endtime", "end_time", "end_date", "gmtend", "gmtendms"].includes(lower)) {
+        const nextVal = pushFutureValue(val, true);
+        if (nextVal !== val) {
+          node[key] = nextVal;
+          changed = true;
+        }
+        continue;
+      }
+    }
+
+    if (SPLASH_LIST_KEYS.has(lower) && Array.isArray(val) && val.length > 0) {
+      if (val.some(looksLikeSplashItem)) {
+        node[key] = [];
+        changed = true;
+        continue;
+      }
+    }
+
+    if (val && typeof val === "object") {
+      if (autoCleanSplash(val, depth + 1)) changed = true;
+    }
+  }
+
+  return changed;
+}
 
 if (!url || !rawBody) {
   $done({});
@@ -131,13 +352,39 @@ if (!url || !rawBody) {
       }
     }
 
-    // 4. JD / JingFen start splash
-    else if (url.includes("functionId=start")) {
+    // 4. JD / JingFen: start, basicConfig (disable HTTPDNS bypass), delivery_show
+    else if (/[?&]functionId=start(?=&|$)/.test(url)) {
       const obj = JSON.parse(rawBody);
       if (obj && typeof obj === "object") {
         if (Array.isArray(obj.images)) obj.images = [];
+        if (Array.isArray(obj?.data?.images)) obj.data.images = [];
+        if (Array.isArray(obj?.data?.list)) obj.data.list = [];
         if ("showTimesDaily" in obj) obj.showTimesDaily = 0;
         if ("countdown" in obj) obj.countdown = 0;
+        autoCleanSplash(obj);
+        outBody = JSON.stringify(obj);
+      }
+    } else if (/[?&]functionId=basicConfig(?=&|$)/.test(url)) {
+      const obj = JSON.parse(rawBody);
+      if (obj?.data) {
+        if (obj.data.JDHttpToolKit?.httpdns) {
+          obj.data.JDHttpToolKit.httpdns.httpdns = 0;
+        }
+        if (obj.data.JDMessage?.socketmonitor) {
+          obj.data.JDMessage.socketmonitor.isSocketEstablishedAhead = 0;
+          obj.data.JDMessage.socketmonitor.isSocketReport = 0;
+        }
+        outBody = JSON.stringify(obj);
+      }
+    } else if (/[?&]functionId=delivery_show(?=&|$)/.test(url)) {
+      const obj = JSON.parse(rawBody);
+      if (obj?.data?.materialList) {
+        if (Array.isArray(obj.data.materialList)) {
+          obj.data.materialList = [];
+        } else if (typeof obj.data.materialList === "object") {
+          obj.data.materialList.startTime = FUTURE_TS_MS_NUM;
+          obj.data.materialList.endTime = FUTURE_END_MS_NUM;
+        }
         outBody = JSON.stringify(obj);
       }
     }
@@ -199,6 +446,15 @@ if (!url || !rawBody) {
         delete obj.data.splash;
         delete obj.data.loading_img;
         outBody = JSON.stringify(obj);
+      }
+    }
+
+    // 8. Auto-Splash Guard fallback for newly renamed/unlisted splash APIs
+    else {
+      const obj = JSON.parse(rawBody);
+      if (autoCleanSplash(obj)) {
+        outBody = JSON.stringify(obj);
+        recordAutoHit(url);
       }
     }
 
