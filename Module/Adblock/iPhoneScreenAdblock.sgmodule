@@ -1,83 +1,145 @@
 #!name=iPhone Screen Adblock
-#!desc=轻量级 iPhone 去开屏广告模块（覆盖 28 个常用 App + 自动开屏兜底识别）。仅拦截开屏接口及少数防绕过 MITM 的 HTTPDNS/QUIC，不改应用内信息流、不解密图片 CDN、不触碰支付与证书锁定核心域名。
+#!desc=轻量级 iPhone 去开屏广告模块（覆盖 28 个常用 App + 主流第三方开屏聚合 SDK + AMDC/HTTPDNS/QUIC 防绕过 + 自动开屏兜底）。不改应用内信息流、不解密图片 CDN、不触碰支付与证书锁定核心域名。
 #!author=Hugh0306
 #!homepage=https://github.com/Hugh0306/surge
 #!category=去广告
-#!date=2026-12-16
+#!date=2026-12-27
 
 [Rule]
-# === 京东 / 京粉（防 HTTPDNS 与 QUIC 绕过 api.m.jd.com 的 MITM，不拦截图片 CDN）===
-DOMAIN,dns.jd.com,REJECT
-IP-CIDR,101.124.19.122/32,REJECT,no-resolve
-IP-CIDR6,2402:db40:5100:1011::5/128,REJECT,no-resolve
-AND,((DOMAIN,api.m.jd.com),(PROTOCOL,QUIC)),REJECT
+# ============================================================
+# A. 防 HTTPDNS / QUIC 绕过 MITM（仅针对需要 MITM 去开屏的 App）
+# ============================================================
+# 京东 / 京粉 HTTPDNS
+DOMAIN,dns.jd.com,REJECT,extended-matching,pre-matching
+IP-CIDR,101.124.19.122/32,REJECT,no-resolve,pre-matching
+IP-CIDR6,2402:db40:5100:1011::5/128,REJECT,no-resolve,pre-matching
+# 阿里系 HTTPDNS（淘宝 / 闲鱼 / 淘宝联盟 / 高德地图）
+DOMAIN,httpdns.alicdn.com,REJECT,extended-matching,pre-matching
+IP-CIDR,203.107.1.0/24,REJECT,no-resolve,pre-matching
+# 微博 HTTPDNS
+DOMAIN,dns.weibo.cn,REJECT,extended-matching,pre-matching
+IP-CIDR,39.97.130.51/32,REJECT,no-resolve,pre-matching
+IP-CIDR,39.97.128.148/32,REJECT,no-resolve,pre-matching
+URL-REGEX,"^http:\/\/api\.weibo\.cn\/(\d+\/)?httpdns\/config",REJECT,extended-matching
+# 百度网盘 HTTPDNS
+DOMAIN,httpdns.baidu.com,REJECT,extended-matching,pre-matching
+DOMAIN,httpsdns.baidu.com,REJECT,extended-matching,pre-matching
+DOMAIN,httpdns.baidubce.com,REJECT,extended-matching,pre-matching
+IP-CIDR,180.76.76.200/32,REJECT,no-resolve,pre-matching
+# 哔哩哔哩 / 米家 / 滴滴 / 美团 / 拼多多 HTTPDNS
+DOMAIN,httpdns.bilivideo.com,REJECT,extended-matching,pre-matching
+DOMAIN,resolver.msg.xiaomi.net,REJECT,extended-matching,pre-matching
+DOMAIN,hd.xiaojukeji.com,REJECT,extended-matching,pre-matching
+DOMAIN,httpdns.meituan.com,REJECT,extended-matching,pre-matching
+DOMAIN,httpdnsmultiapi.meituan.com,REJECT,extended-matching,pre-matching
+DOMAIN,httpdnsmultiapivip.meituan.com,REJECT,extended-matching,pre-matching
+IP-CIDR,103.37.155.60/32,REJECT,no-resolve,pre-matching
+AND,((URL-REGEX,"^http:\/\/((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\/d(\d)?"),(USER-AGENT,"*com.xunmeng.pinduoduo*")),REJECT
+# 腾讯 HTTPDNS（仅 98/99，不碰正常 119.29.29.29 DNS）
+IP-CIDR,119.29.29.98/32,REJECT,no-resolve,pre-matching
+IP-CIDR,119.29.29.99/32,REJECT,no-resolve,pre-matching
+# 仅对开屏 MITM 域名禁 QUIC，强制走 HTTP/2 TLS 以便 Surge 稳定捕获（不影响视频与正常浏览）
+AND,((PROTOCOL,QUIC),(OR,((DOMAIN,api.m.jd.com),(DOMAIN,guide-acs.m.taobao.com),(DOMAIN,acs.m.taobao.com),(DOMAIN,acs.m.goofish.com),(DOMAIN,g-acs.m.goofish.com),(DOMAIN,m1.amap.com),(DOMAIN,m5.amap.com),(DOMAIN,amap-aos-info-nogw.amap.com),(DOMAIN,edith.xiaohongshu.com),(DOMAIN,app.bilibili.com),(DOMAIN,app.biliapi.net),(DOMAIN,api.pinduoduo.com),(DOMAIN,api.yangkeduo.com),(DOMAIN,pan.baidu.com),(DOMAIN,app.dewu.com),(DOMAIN,api.hellobike.com),(DOMAIN,a.hellobike.com),(DOMAIN,mapi.dianping.com),(DOMAIN,www.meituan.com),(DOMAIN,api.qishui.com),(DOMAIN,api5-lq.qishui.com),(DOMAIN,beta-luna.douyin.com)))),REJECT
 
-# === 微博（防 HTTPDNS 绕过开屏 MITM）===
-DOMAIN,dns.weibo.cn,REJECT
+# ============================================================
+# B. 第三方开屏聚合广告 SDK（纯广告投放域，绝不碰正常内容与图片 CDN）
+# ============================================================
+# 腾讯优量汇 / 广点通（不碰微信/QQ 正常域名与 qpic.cn）
+DOMAIN-SUFFIX,gdt.qq.com,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,e.qq.com,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,l.qq.com,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,ugdtimg.com,REJECT,extended-matching,pre-matching
+DOMAIN,adsmind.gdtimg.com,REJECT,extended-matching,pre-matching
+DOMAIN,pgdt.gtimg.cn,REJECT,extended-matching,pre-matching
+DOMAIN,qzs.gdtimg.com,REJECT,extended-matching,pre-matching
+# 字节穿山甲（抖音 / 懂车帝 / 汽水音乐及各 App 聚合开屏；不 MITM 字节核心域名）
+DOMAIN-SUFFIX,pangolin-sdk-toutiao.com,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,pangolin-sdk-toutiao1.com,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,pglstatp-toutiao.com,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,pangle.io,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,byteadverts.com,REJECT,extended-matching,pre-matching
+DOMAIN,ad.zijieapi.com,REJECT,extended-matching,pre-matching
+DOMAIN,bds.snssdk.com,REJECT,extended-matching,pre-matching
+DOMAIN,pangolin.snssdk.com,REJECT,extended-matching,pre-matching
+DOMAIN,lf-ad-ies.bytecdn.cn,REJECT,extended-matching,pre-matching
+DOMAIN,p3-pack.byteimg.com,REJECT,extended-matching,pre-matching
+DOMAIN,p6-pack.byteimg.com,REJECT,extended-matching,pre-matching
+DOMAIN-KEYWORD,-ad-sign.byteimg.com,REJECT,extended-matching,pre-matching
+AND,((DOMAIN-KEYWORD,-ad-,extended-matching),(DOMAIN-SUFFIX,byteimg.com,extended-matching)),REJECT,pre-matching
+AND,((DOMAIN-KEYWORD,ads,extended-matching),(DOMAIN-KEYWORD,-normal.zijieapi.com,extended-matching)),REJECT,pre-matching
+# 百度百青藤 / 百度联盟（不影响百度搜索与网盘文件）
+DOMAIN,mobads.baidu.com,REJECT,extended-matching,pre-matching
+DOMAIN,mobads-logs.baidu.com,REJECT,extended-matching,pre-matching
+DOMAIN,mobads-pre-config.cdn.bcebos.com,REJECT,extended-matching,pre-matching
+DOMAIN,als.baidu.com,REJECT,extended-matching,pre-matching
+DOMAIN,cpro.baidustatic.com,REJECT,extended-matching,pre-matching
+DOMAIN,eclick.baidu.com,REJECT,extended-matching,pre-matching
+DOMAIN,nadvideo2.baidu.com,REJECT,extended-matching,pre-matching
+DOMAIN,wn.pos.baidu.com,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,union.baidu.com,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,union.baidu.cn,REJECT,extended-matching,pre-matching
+# 快手联盟
+DOMAIN,open.e.kuaishou.com,REJECT,extended-matching,pre-matching
+DOMAIN,open.e.kuaishou.cn,REJECT,extended-matching,pre-matching
+DOMAIN,gdfp.gifshow.com,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,adukwai.com,REJECT,extended-matching,pre-matching
+# Sigmob / 倍孜 / AnyThink / TopOn / 讯飞 / 阿里 Tanx / 京东联盟等开屏聚合 SDK
+DOMAIN-SUFFIX,sigmob.cn,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,beizi.biz,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,adscope.com.cn,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,ad-scope.com.cn,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,adnplus.com.cn,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,adn-plus.com.cn,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,anythinktech.com,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,toponadss.com,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,voiceads.cn,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,1rtb.net,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,1rtb.com,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,uyunad.com,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,cmgadx.com,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,qinlinad.com,REJECT,extended-matching,pre-matching
+DOMAIN,et.tanx.com,REJECT,extended-matching,pre-matching
+DOMAIN,df.tanx.com,REJECT,extended-matching,pre-matching
+DOMAIN,dsp-x.jd.com,REJECT,extended-matching,pre-matching
+DOMAIN,bdsp-x.jd.com,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,jzt.jd.com,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,bdsp.x.jd.com,REJECT,extended-matching,pre-matching
 
-# === 淘宝 / 淘宝联盟（仅禁开屏域 QUIC，确保走 HTTPS 被捕获）===
-AND,((DOMAIN,guide-acs.m.taobao.com),(PROTOCOL,QUIC)),REJECT
-AND,((DOMAIN,acs.m.taobao.com),(PROTOCOL,QUIC)),REJECT
-
-# === 滴滴（防 HTTPDNS 绕过 res.xiaojukeji.com）===
-DOMAIN,hd.xiaojukeji.com,REJECT
-
-# === 支付宝（仅拦截广告网关，不 MITM 支付核心域名）===
-DOMAIN,adgw.alipay.com,REJECT
-
-# === 中国联通 ===
-DOMAIN-SUFFIX,m1.ad.10010.com,REJECT
-
-# === 中国移动 ===
-DOMAIN,ad.mcloud.139.com,REJECT
-
-# === 移动爱家（和家亲）===
-DOMAIN-SUFFIX,ggc.cmvideo.cn,REJECT
-DOMAIN-SUFFIX,adxserver.ad.cmvideo.cn,REJECT
-
-# === 米家 ===
-DOMAIN,sdkconfig.ad.xiaomi.com,REJECT
-
-# === 高德地图（精准广告域，不影响地图与图片 CDN）===
-DOMAIN,optimus-ads.amap.com,REJECT
-
-# === 航旅纵横 ===
-DOMAIN,startup.umetrip.com,REJECT
-
-# === 拼多多（仅禁用 api.pinduoduo.com 的 QUIC，确保开屏走 HTTPS 被 Map Local 捕获）===
-AND,((DOMAIN,api.pinduoduo.com),(PROTOCOL,QUIC)),REJECT
-
-# === 美团 / 大众点评（防 HTTPDNS 绕过开屏 MITM + 专用广告域，不拦图片 CDN）===
-DOMAIN,httpdns.meituan.com,REJECT
-DOMAIN,httpdnsmultiapi.meituan.com,REJECT
-DOMAIN,httpdnsmultiapivip.meituan.com,REJECT
-IP-CIDR,103.37.155.60/32,REJECT,no-resolve
-DOMAIN-SUFFIX,mads.meituan.com,REJECT
-DOMAIN-SUFFIX,ad.e.waimai.sankuai.com,REJECT
-
-# === 小红书（仅广告专用 CDN，不碰正常笔记图片域名 sns-img-*）===
-DOMAIN,ads-img-qc.xhscdn.com,REJECT
-DOMAIN,ads-img-al.xhscdn.com,REJECT
-DOMAIN,ads-video-qc.xhscdn.com,REJECT
-DOMAIN,ads-video-al.xhscdn.com,REJECT
-DOMAIN-KEYWORD,ads-splash-i,REJECT
-
-# === 抖音 / 懂车帝 / 汽水音乐（字节系专用广告域名，不 MITM 核心音视频与证书锁定域名）===
-DOMAIN,ad.zijieapi.com,REJECT
-DOMAIN,bds.snssdk.com,REJECT
-DOMAIN,pangolin.snssdk.com,REJECT
-DOMAIN,gromore.pangolin-sdk-toutiao.com,REJECT
-DOMAIN-SUFFIX,pangolin-sdk-toutiao.com,REJECT
-DOMAIN-SUFFIX,pangolin-sdk-toutiao1.com,REJECT
-DOMAIN,p3-pack.byteimg.com,REJECT
-DOMAIN,p6-pack.byteimg.com,REJECT
-DOMAIN-KEYWORD,-ad-sign.byteimg.com,REJECT
+# ============================================================
+# C. 各 App 专用开屏 / 广告域（非通用内容域）
+# ============================================================
+# 支付宝（仅拦截广告网关，不 MITM 支付核心域名）
+DOMAIN,adgw.alipay.com,REJECT,extended-matching,pre-matching
+# 微博（仅开屏广告策略与广告素材域，不碰 sinaimg.cn 正常配图）
+DOMAIN,adstrategy.biz.weibo.com,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,adimg.uve.weibo.com,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,adimg.vue.weibo.com,REJECT,extended-matching,pre-matching
+DOMAIN,adpinpai.video.weibocdn.com,REJECT,extended-matching,pre-matching
+# 中国联通 / 中国移动 / 移动爱家
+DOMAIN-SUFFIX,m1.ad.10010.com,REJECT,extended-matching,pre-matching
+DOMAIN,ad.mcloud.139.com,REJECT,extended-matching,pre-matching
+IP-CIDR,120.240.95.37/32,REJECT,no-resolve,pre-matching
+DOMAIN-SUFFIX,ggc.cmvideo.cn,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,adxserver.ad.cmvideo.cn,REJECT,extended-matching,pre-matching
+# 米家 / 哈啰 / 高德地图 / 航旅纵横 / 美团 / 哔哩哔哩
+DOMAIN,sdkconfig.ad.xiaomi.com,REJECT,extended-matching,pre-matching
+DOMAIN,abapi.hellobike.com,REJECT,extended-matching,pre-matching
+DOMAIN,optimus-ads.amap.com,REJECT,extended-matching,pre-matching
+DOMAIN,startup.umetrip.com,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,mads.meituan.com,REJECT,extended-matching,pre-matching
+DOMAIN-SUFFIX,ad.e.waimai.sankuai.com,REJECT,extended-matching,pre-matching
+DOMAIN,cm.bilibili.com,REJECT,extended-matching,pre-matching
+# 小红书（仅广告专用 CDN，不碰正常笔记图片域名 sns-img-*）
+DOMAIN,ads-img-qc.xhscdn.com,REJECT,extended-matching,pre-matching
+DOMAIN,ads-img-al.xhscdn.com,REJECT,extended-matching,pre-matching
+DOMAIN,ads-video-qc.xhscdn.com,REJECT,extended-matching,pre-matching
+DOMAIN,ads-video-al.xhscdn.com,REJECT,extended-matching,pre-matching
+DOMAIN-KEYWORD,ads-splash-i,REJECT,extended-matching,pre-matching
 
 [Map Local]
 # === 京东 / 京粉 ===
 ^https?:\/\/api\.m\.jd\.com\/client\.action\?.*functionId=(queryMaterialAdverts|jdaPreDownload)(?=&|$) data-type=text data="{}" status-code=200 header="Content-Type:application/json"
 ^https?:\/\/api\.m\.jd\.com\/api\?.*functionId=jdh_queryStartupResources(?=&|$) data-type=text data="{}" status-code=200 header="Content-Type:application/json"
-^https?:\/\/(bdsp-x|dsp-x)\.jd\.com\/adx\/ data-type=text data="{}" status-code=200 header="Content-Type:application/json"
 ^https?:\/\/ms\.jr\.jd\.com\/gw\/generic\/aladdin\/(new)?na\/m\/getLoadingPicture data-type=text data="{}" status-code=200 header="Content-Type:application/json"
 
 # === 微博 ===
@@ -132,7 +194,7 @@ DOMAIN-KEYWORD,-ad-sign.byteimg.com,REJECT
 
 # === 高德地图 ===
 ^https?:\/\/amap-aos-info-nogw\.amap\.com\/ws\/aos\/alimama\/splash_screen data-type=text data="{}" status-code=200 header="Content-Type:application/json"
-^https?:\/\/m5\.amap\.com\/ws\/shield\/dsp\/app\/startup\/init\? data-type=text data="{}" status-code=200 header="Content-Type:application/json"
+^https?:\/\/m[1-9]\.amap\.com\/ws\/shield\/dsp\/app\/startup\/init\? data-type=text data="{}" status-code=200 header="Content-Type:application/json"
 
 # === 航旅纵横 ===
 ^https?:\/\/discardrp\.umetrip\.com\/gateway\/api\/umetrip\/native data-type=text data="" status-code=200
@@ -166,16 +228,19 @@ DOMAIN-KEYWORD,-ad-sign.byteimg.com,REJECT
 ^https?:\/\/lf-cdn-tos\.bytescm\.com\/obj\/static\/ad\/ data-type=text data="" status-code=200
 
 [Script]
+# 0. 阿里系 AMDC 防绕过（仅针对高德/淘宝/闲鱼/淘宝联盟，不碰支付宝与钉钉；走明文 HTTP 无需 MITM）
+AMDC-Dispatch = type=http-response, pattern=^http:\/\/[a-zA-Z0-9._-]+(:\d+)?\/amdc\/mobileDispatch, requires-body=true, max-size=262144, timeout=5, script-path=https://raw.githubusercontent.com/Hugh0306/surge/main/Script/Adblock/iPhoneScreenAdblock.js
+
 # 1. 精准结构化开屏清理（优先命中）
 JD-Splash = type=http-response, pattern=^https?:\/\/api\.m\.jd\.com\/(client\.action|api)\?.*functionId=(start|basicConfig|delivery_show)(?=&|$), requires-body=true, max-size=524288, timeout=5, script-path=https://raw.githubusercontent.com/Hugh0306/surge/main/Script/Adblock/iPhoneScreenAdblock.js
 Weibo-Splash = type=http-response, pattern=^https?:\/\/(sdkapp\.uve\.weibo\.com\/interface\/sdk\/sdkad\.php|bootpreload\.uve\.weibo\.com\/v[12]\/ad\/preload|wbapp\.uve\.weibo\.com\/(preload\/get_ad|wbapplua\/wbpullad\.lua)), requires-body=true, max-size=524288, timeout=5, script-path=https://raw.githubusercontent.com/Hugh0306/surge/main/Script/Adblock/iPhoneScreenAdblock.js
-Taobao-Splash = type=http-response, pattern=^https?:\/\/guide-acs\.m\.taobao\.com\/gw\/mtop\.taobao\.wireless\.home\.splash\.awesome\.get, requires-body=true, max-size=524288, timeout=5, script-path=https://raw.githubusercontent.com/Hugh0306/surge/main/Script/Adblock/iPhoneScreenAdblock.js
-Amap-Splash = type=http-response, pattern=^https?:\/\/m5\.amap\.com\/ws\/valueadded\/alimama\/splash_screen, requires-body=true, max-size=524288, timeout=5, script-path=https://raw.githubusercontent.com/Hugh0306/surge/main/Script/Adblock/iPhoneScreenAdblock.js
+Taobao-Splash = type=http-response, pattern=^https?:\/\/guide-acs\.m\.taobao\.com\/gw\/mtop\.taobao\.(wireless\.home\.splash\.awesome\.get|cloudvideo\.video\.query), requires-body=true, max-size=524288, timeout=5, script-path=https://raw.githubusercontent.com/Hugh0306/surge/main/Script/Adblock/iPhoneScreenAdblock.js
+Amap-Splash = type=http-response, pattern=^https?:\/\/m[1-9]\.amap\.com\/ws\/valueadded\/alimama\/splash_screen, requires-body=true, max-size=524288, timeout=5, script-path=https://raw.githubusercontent.com/Hugh0306/surge/main/Script/Adblock/iPhoneScreenAdblock.js
 XHS-Splash-Config = type=http-response, pattern=^https?:\/\/edith\.xiaohongshu\.com\/api\/sns\/v1\/system_service\/config\?, requires-body=true, max-size=524288, timeout=5, script-path=https://raw.githubusercontent.com/Hugh0306/surge/main/Script/Adblock/iPhoneScreenAdblock.js
 Bilibili-Splash = type=http-response, pattern=^https?:\/\/app\.bili(bili\.com|api\.net)\/x\/v2\/splash\/(brand\/list|event\/list2?|list|show)(?:\?|$), requires-body=true, max-size=524288, timeout=5, script-path=https://raw.githubusercontent.com/Hugh0306/surge/main/Script/Adblock/iPhoneScreenAdblock.js
 
-# 2. 自动开屏兜底识别（仅作用于下方 43 个安全 MITM 域名；命中改名/新增开屏接口时自动校验 JSON 特征并就地清理 + 首次通知）
+# 2. 自动开屏兜底识别（仅作用于下方 42 个安全 MITM 域名；命中改名/新增开屏接口时自动校验 JSON 特征并就地清理 + 首次通知）
 Auto-Splash-Guard = type=http-response, pattern=^https?:\/\/[^\/]+\/.*([sS]plash|[oO]pen[sS]creen|open_screen|start[aA]dv|welcome[aA]d|loading[pP]icture|opening[bB]anner|boot[aA]d|startup[_-]?([aA]d|[bB]anner|[rR]esource|[iI]mg|[pP]ic)), requires-body=true, max-size=262144, timeout=5, script-path=https://raw.githubusercontent.com/Hugh0306/surge/main/Script/Adblock/iPhoneScreenAdblock.js
 
 [MITM]
-hostname = %APPEND% api.m.jd.com, bdsp-x.jd.com, dsp-x.jd.com, ms.jr.jd.com, bootrealtime.uve.weibo.com, bootpreload.uve.weibo.com, sdkapp.uve.weibo.com, wbapp.uve.weibo.com, lf*.dongchedi.com, hcz-member.pingan.com.cn, maam.pingan.com.cn, iobs.pingan.com.cn, api-wanda.liepin.com, pan.baidu.com, acs.m.taobao.com, guide-acs.m.taobao.com, m.client.10010.com, client.app.coc.10086.cn, app.10086.cn, clientaccess.10086.cn, msg.umengcloud.com, home.mi.com, a.hellobike.com, api.hellobike.com, res.xiaojukeji.com, m5.amap.com, amap-aos-info-nogw.amap.com, discardrp.umetrip.com, api.pinduoduo.com, api.yangkeduo.com, acs.m.goofish.com, g-acs.m.goofish.com, mapi.dianping.com, app.dewu.com, peisongapi.meituan.com, www.meituan.com, edith.xiaohongshu.com, app.bilibili.com, app.biliapi.net, api.qishui.com, api5-lq.qishui.com, beta-luna.douyin.com, lf-cdn-tos.bytescm.com
+hostname = %APPEND% api.m.jd.com, ms.jr.jd.com, bootrealtime.uve.weibo.com, bootpreload.uve.weibo.com, sdkapp.uve.weibo.com, wbapp.uve.weibo.com, lf*.dongchedi.com, hcz-member.pingan.com.cn, maam.pingan.com.cn, iobs.pingan.com.cn, api-wanda.liepin.com, pan.baidu.com, acs.m.taobao.com, guide-acs.m.taobao.com, m.client.10010.com, client.app.coc.10086.cn, app.10086.cn, clientaccess.10086.cn, msg.umengcloud.com, home.mi.com, a.hellobike.com, api.hellobike.com, res.xiaojukeji.com, m1.amap.com, m5.amap.com, amap-aos-info-nogw.amap.com, discardrp.umetrip.com, api.pinduoduo.com, api.yangkeduo.com, acs.m.goofish.com, g-acs.m.goofish.com, mapi.dianping.com, app.dewu.com, peisongapi.meituan.com, www.meituan.com, edith.xiaohongshu.com, app.bilibili.com, app.biliapi.net, api.qishui.com, api5-lq.qishui.com, beta-luna.douyin.com, lf-cdn-tos.bytescm.com

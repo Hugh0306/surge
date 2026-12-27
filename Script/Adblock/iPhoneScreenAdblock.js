@@ -1,15 +1,19 @@
 /**
- * iPhone Screen Adblock — Splash-Only Cleaner + Auto-Splash Guard
+ * iPhone Screen Adblock — Splash-Only Cleaner + AMDC Anti-Bypass + Auto-Splash Guard
  *
- * 1. Explicit handlers for 6 apps requiring structured JSON responses:
+ * 1. Alibaba AMDC Anti-Bypass (http://.../amdc/mobileDispatch):
+ *    - Only affects Amap / Taobao / Xianyu / Taobao Union / Alibaba apps (UA-filtered;
+ *      Alipay and DingTalk are untouched) so they use normal HTTPS DNS instead of bypassing MITM.
+ *
+ * 2. Explicit handlers for 6 apps requiring structured JSON responses:
  *    - JD / JingFen (start, basicConfig httpdns=0, delivery_show)
  *    - Weibo (sdkad.php, ad/preload, wbpullad.lua / preload/get_ad)
- *    - Taobao (mtop.taobao.wireless.home.splash.awesome.get)
+ *    - Taobao (mtop.taobao.wireless.home.splash.awesome.get, mtop.taobao.cloudvideo.video.query)
  *    - Amap (ws/valueadded/alimama/splash_screen)
  *    - Xiaohongshu (api/sns/v1/system_service/config — splash/loading_img only)
  *    - Bilibili (x/v2/splash/show|list|event/list2?|brand/list)
  *
- * 2. Auto-Splash Guard (fallback for newly renamed/unlisted splash APIs on MITM hosts):
+ * 3. Auto-Splash Guard (fallback for newly renamed/unlisted splash APIs on MITM hosts):
  *    - Strictly inspects JSON payloads on high-confidence splash URLs.
  *    - Automatically zeroes display duration / pushes splash schedule to 2090 / clears splash items.
  *    - Records newly discovered endpoints in $persistentStore and notifies once (no spam).
@@ -28,6 +32,7 @@ const STORE_KEY = "iphone_screen_adblock_auto_hits";
 const MAX_STORED_HITS = 50;
 
 const url = (typeof $request !== "undefined" && $request && $request.url) || "";
+const reqHeaders = (typeof $request !== "undefined" && $request && $request.headers) || {};
 const rawBody = (typeof $response !== "undefined" && $response && $response.body) || "";
 
 function extractEndpointKey(rawUrl) {
@@ -242,7 +247,18 @@ function autoCleanSplash(node, depth = 0) {
   return changed;
 }
 
-if (!url || !rawBody) {
+if (!url) {
+  $done({});
+}
+// 0. Alibaba AMDC anti-bypass (runs even if rawBody is non-JSON; UA-filtered so Alipay/DingTalk stay untouched)
+else if (/\/amdc\/mobileDispatch/i.test(url)) {
+  const ua = reqHeaders["User-Agent"] || reqHeaders["user-agent"] || "";
+  if (/(AMap|Cainiao|%E9%97%B2%E9%B1%BC|IdleFish|Goofish|%E9%A3%9E%E7%8C%AA%E6%97%85%E8%A1%8C|%E5%96%B5%E8%A1%97|%E5%A4%A9%E7%8C%AB|Alibaba|MovieApp|Hema4iPhone|Moon|DMPortal|Taobao|TaoBao|TBClient)/i.test(ua)) {
+    $done({ body: "blocked" });
+  } else {
+    $done({});
+  }
+} else if (!rawBody) {
   $done({});
 } else {
   try {
@@ -389,8 +405,17 @@ if (!url || !rawBody) {
       }
     }
 
-    // 5. Taobao splash awesome get
-    else if (url.includes("mtop.taobao.wireless.home.splash.awesome.get")) {
+    // 5. Taobao splash awesome get + cloudvideo splash
+    else if (url.includes("mtop.taobao.cloudvideo.video.query")) {
+      const obj = JSON.parse(rawBody);
+      if (obj?.data) {
+        if ("duration" in obj.data) obj.data.duration = "0";
+        if (Array.isArray(obj.data.resources)) obj.data.resources = [];
+        if (Array.isArray(obj.data.caches)) obj.data.caches = [];
+        if ("respTimeInMs" in obj.data) obj.data.respTimeInMs = FUTURE_TS_MS;
+        outBody = JSON.stringify(obj);
+      }
+    } else if (url.includes("mtop.taobao.wireless.home.splash.awesome.get")) {
       const obj = JSON.parse(rawBody);
       const sections = obj?.data?.containers?.splash_home_base?.base?.sections;
       if (Array.isArray(sections)) {
